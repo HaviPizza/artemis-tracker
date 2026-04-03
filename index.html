@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Artemis II Mission Tracker</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #05070f;
+      overflow: hidden;
+      font-family: "SF Mono", "Fira Code", "Cascadia Code", "Consolas", monospace;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    #hud {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      color: #a0b8d0;
+      background: rgba(5, 7, 15, 0.8);
+      padding: 16px 20px;
+      border-radius: 8px;
+      border: 1px solid rgba(100, 140, 200, 0.12);
+      min-width: 220px;
+      user-select: none;
+    }
+
+    .hud-title {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 3px;
+      color: #c0d4e8;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(100, 140, 200, 0.12);
+    }
+
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 3px 0;
+      font-size: 12px;
+    }
+
+    .label {
+      color: #5a7a96;
+      margin-right: 16px;
+      white-space: nowrap;
+    }
+
+    .value {
+      color: #b0cce4;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    #phase {
+      color: #ff9944;
+      font-weight: 600;
+    }
+
+    #met {
+      color: #7ab8e0;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="tracker"></canvas>
+  <div id="hud">
+    <div class="hud-title">ARTEMIS II</div>
+    <div class="hud-row"><span class="label">MET</span><span id="met" class="value">&mdash;</span></div>
+    <div class="hud-row"><span class="label">Phase</span><span id="phase" class="value">&mdash;</span></div>
+    <div class="hud-row"><span class="label">Earth</span><span id="dist-earth" class="value">&mdash;</span></div>
+    <div class="hud-row"><span class="label">Moon</span><span id="dist-moon" class="value">&mdash;</span></div>
+    <div class="hud-row"><span class="label">Speed</span><span id="speed" class="value">&mdash;</span></div>
+  </div>
+  <script type="module" src="js/renderer.js"></script>
+</body>
+</html>

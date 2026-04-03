@@ -1,0 +1,5 @@
+# Raw NASA ephemeris download (not needed in repo, orion.json is the processed output)
+*.asc
+
+# macOS
+.DS_Store

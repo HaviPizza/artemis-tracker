@@ -1,0 +1,267 @@
+import {
+  loadTrajectory,
+  getTrajectory,
+  getOrionState,
+  getMoonPositionEME2000,
+  getTrajectoryIndex,
+  buildProjection,
+  getMissionPhase,
+} from "./ephemeris.js";
+
+let canvas, ctx;
+let projection = null;
+let projectedTrajectory = []; // pre-computed {x, y} for each vector
+let lastRenderTime = 0;
+
+// Body size scaling
+// 1.0 = true scale relative to the trajectory coordinate space (km).
+// Increase to make bodies more visible.
+const BODY_SCALE = 1.0;
+
+// Pixel to km multiplier
+const KM_MULTIPLIER = 1.5;
+
+async function init() {
+  canvas = document.getElementById("tracker");
+  ctx = canvas.getContext("2d");
+
+  resizeCanvas();
+  window.addEventListener("resize", () => {
+    resizeCanvas();
+    lastRenderTime = 0; // force re-render
+  });
+
+  const traj = await loadTrajectory();
+  projection = buildProjection(traj.vectors);
+
+  // Pre-project all trajectory points
+  projectedTrajectory = traj.vectors.map((v) =>
+    projection.project(v.x, v.y, v.z),
+  );
+
+  requestAnimationFrame(render);
+}
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = window.innerWidth * dpr;
+  canvas.height = window.innerHeight * dpr;
+  canvas.style.width = window.innerWidth + "px";
+  canvas.style.height = window.innerHeight + "px";
+  ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+}
+
+function pxPerKm() {
+  const b = projection.bounds;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  return Math.min(w, h) / Math.max(b.width, b.height) * KM_MULTIPLIER;
+}
+
+function worldToCanvas(wx, wy) {
+  const b = projection.bounds;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const scale = pxPerKm();
+  return {
+    cx: w / 2 + (wx - b.centerX) * scale,
+    cy: h / 2 - (wy - b.centerY) * scale,
+  };
+}
+
+function render(timestamp) {
+  requestAnimationFrame(render);
+
+  // Throttle to ~1 fps
+  if (timestamp - lastRenderTime < 1000) return;
+  lastRenderTime = timestamp;
+
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const now = Date.now() / 1000;
+  const traj = getTrajectory();
+
+  // Current states
+  const orion = getOrionState(now);
+  const moon3d = getMoonPositionEME2000(now);
+  const moonProj = projection.project(moon3d.x, moon3d.y, moon3d.z);
+  const orionProj = projection.project(orion.x, orion.y, orion.z);
+  const earthProj = projection.project(0, 0, 0);
+
+  const moonC = worldToCanvas(moonProj.x, moonProj.y);
+  const orionC = worldToCanvas(orionProj.x, orionProj.y);
+  const earthC = worldToCanvas(earthProj.x, earthProj.y);
+
+  const scale = pxPerKm();
+  const earthR = Math.max(2, BODY_SCALE * 6371 * scale); // 6371 = earth radius in km
+  const moonR  = Math.max(1, BODY_SCALE * 1737  * scale); // 1737 = moon radius in km
+
+  // 1. Background
+  ctx.fillStyle = "#05070f";
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. Moon orbital arc (dim path showing where the moon travels)
+  const moonArc = projection.moonArc;
+  ctx.strokeStyle = "rgba(207, 171, 98, 0.3)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 6]);
+  ctx.beginPath();
+  for (let i = 0; i < moonArc.length; i++) {
+    const p = worldToCanvas(moonArc[i].x, moonArc[i].y);
+    if (i === 0) ctx.moveTo(p.cx, p.cy);
+    else ctx.lineTo(p.cx, p.cy);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 3. Earth to moon dashed line
+  ctx.save();
+  ctx.setLineDash([8, 12]);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(earthC.cx, earthC.cy);
+  ctx.lineTo(moonC.cx, moonC.cy);
+  ctx.stroke();
+  ctx.restore();
+
+  // 3b. Earth to trajectory-start dashed line (ascent data gap)
+  ctx.save();
+  ctx.setLineDash([3, 6]);
+  ctx.strokeStyle = "rgba(100, 140, 200, 0.25)";
+  ctx.lineWidth = 1;
+  const trajStartC = worldToCanvas(projectedTrajectory[0].x, projectedTrajectory[0].y);
+  ctx.beginPath();
+  ctx.moveTo(earthC.cx, earthC.cy);
+  ctx.lineTo(trajStartC.cx, trajStartC.cy);
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. Full trajectory (dim)
+  ctx.strokeStyle = "rgba(100, 140, 200, 0.3)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < projectedTrajectory.length; i++) {
+    const p = worldToCanvas(projectedTrajectory[i].x, projectedTrajectory[i].y);
+    if (i === 0) ctx.moveTo(p.cx, p.cy);
+    else ctx.lineTo(p.cx, p.cy);
+  }
+  ctx.stroke();
+
+  // 5. Travelled portion (bright)
+  const currentIdx = getTrajectoryIndex(now);
+  if (currentIdx > 0) {
+    ctx.strokeStyle = "rgba(140, 180, 255, 0.65)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i <= currentIdx; i++) {
+      const p = worldToCanvas(
+        projectedTrajectory[i].x,
+        projectedTrajectory[i].y,
+      );
+      if (i === 0) ctx.moveTo(p.cx, p.cy);
+      else ctx.lineTo(p.cx, p.cy);
+    }
+    // Draw to the interpolated current position
+    ctx.lineTo(orionC.cx, orionC.cy);
+    ctx.stroke();
+  }
+
+  // 6. Earth
+  ctx.save();
+  ctx.shadowBlur = 6;
+  ctx.shadowColor = "#2255bb";
+  const earthGrad = ctx.createRadialGradient(
+    earthC.cx, earthC.cy, 0,
+    earthC.cx, earthC.cy, earthR,
+  );
+  earthGrad.addColorStop(0, "#5599ff");
+  earthGrad.addColorStop(1, "#1c3567");
+  ctx.fillStyle = earthGrad;
+  ctx.beginPath();
+  ctx.arc(earthC.cx, earthC.cy, earthR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Earth label
+  ctx.fillStyle = "rgba(160, 190, 230, 0.6)";
+  ctx.font = "11px monospace";
+  ctx.fillText("Earth", earthC.cx + 12, earthC.cy + 4);
+
+  // 7. Moon
+  ctx.save();
+  ctx.shadowBlur = 6;
+  ctx.shadowColor = "#555555";
+  const moonGrad = ctx.createRadialGradient(
+    moonC.cx, moonC.cy, 0,
+    moonC.cx, moonC.cy, moonR,
+  );
+  moonGrad.addColorStop(0, "#cccccc");
+  moonGrad.addColorStop(1, "#555555");
+  ctx.fillStyle = moonGrad;
+  ctx.beginPath();
+  ctx.arc(moonC.cx, moonC.cy, moonR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Moon label
+  ctx.fillStyle = "rgba(160, 190, 230, 0.6)";
+  ctx.font = "11px monospace";
+  ctx.fillText("Moon", moonC.cx + 10, moonC.cy + 4);
+
+  // 8. Orion marker
+  ctx.save();
+  ctx.shadowBlur = 18;
+  ctx.shadowColor = "#ffaa55";
+  ctx.fillStyle = "#ff9944";
+  ctx.beginPath();
+  ctx.arc(orionC.cx, orionC.cy, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Orion label
+  ctx.fillStyle = "rgba(255, 170, 85, 0.8)";
+  ctx.font = "11px monospace";
+  ctx.fillText("Orion", orionC.cx + 8, orionC.cy - 8);
+
+  updateHUD(orion, now, traj.launch);
+}
+
+function updateHUD(orion, now, launchTime) {
+  const met = now - launchTime;
+  const phase = getMissionPhase(now, orion.distMoon);
+
+  setText("met", formatMET(met));
+  setText("phase", phase);
+  setText("dist-earth", formatDistance(orion.distEarth));
+  setText("dist-moon", formatDistance(orion.distMoon));
+  setText("speed", orion.speed.toFixed(3) + " km/s");
+}
+
+function setText(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
+
+function formatMET(seconds) {
+  if (seconds < 0) return "T-" + formatDuration(-seconds);
+  return "T+" + formatDuration(seconds);
+}
+
+function formatDuration(s) {
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const parts = [];
+  if (d > 0) parts.push(d + "d");
+  parts.push(h + "h");
+  parts.push(String(m).padStart(2, "0") + "m");
+  return parts.join(" ");
+}
+
+function formatDistance(km) {
+  return Math.round(km).toLocaleString("en-US") + " km";
+}
+
+init();
