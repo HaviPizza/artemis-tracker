@@ -56,6 +56,11 @@ function pxPerKm() {
   const b = projection.bounds;
   const w = window.innerWidth;
   const h = window.innerHeight;
+  if (h > w) {
+    // After 90 deg CW rotation (portrait mode)
+    // the trajectory x-range fills height and y-range fills width
+    return Math.min(w / b.height, h / b.width) * KM_MULTIPLIER;
+  }
   return Math.min(w, h) / Math.max(b.width, b.height) * KM_MULTIPLIER;
 }
 
@@ -64,9 +69,20 @@ function worldToCanvas(wx, wy) {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const scale = pxPerKm();
+
+  let dx = wx - b.centerX;
+  let dy = wy - b.centerY;
+
+  // Check if portrait mode and rotate 90 degs (dx, dy) -> (dy, -dx)
+  if (window.innerHeight > window.innerWidth) {
+    const tmp = dx;
+    dx = dy;
+    dy = -tmp;
+  }
+
   return {
-    cx: w / 2 + (wx - b.centerX) * scale,
-    cy: h / 2 - (wy - b.centerY) * scale,
+    cx: w / 2 + dx * scale,
+    cy: h / 2 - dy * scale,
   };
 }
 

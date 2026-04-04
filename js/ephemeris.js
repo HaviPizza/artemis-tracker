@@ -221,8 +221,8 @@ export function buildProjection(vectors) {
   const moonY = dot([moonMid.x, moonMid.y, moonMid.z], e2);
   const angle = Math.atan2(moonY, moonX);
   // Rotate so moon is at angle 0 (right side)
-  const cosA = Math.cos(angle),
-    sinA = Math.sin(angle);
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
 
   function project(x, y, z) {
     const px = dot([x, y, z], e1);
