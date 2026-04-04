@@ -12,6 +12,9 @@ let canvas, ctx;
 let projection = null;
 let projectedTrajectory = []; // pre-computed {x, y} for each vector
 let lastRenderTime = 0;
+const _initScale = window.visualViewport ? window.visualViewport.scale : 1;
+let baseWidth = Math.round(window.innerWidth * _initScale);
+let baseHeight = Math.round(window.innerHeight * _initScale);
 
 // Body size scaling
 // 1.0 = true scale relative to the trajectory coordinate space (km).
@@ -27,8 +30,13 @@ async function init() {
 
   resizeCanvas();
   window.addEventListener("resize", () => {
+    // Skip layout recalc when the resize is caused by pinch zoom
+    const vv = window.visualViewport;
+    if (vv && Math.abs(vv.scale - 1) > 0.01) return;
+    baseWidth = window.innerWidth;
+    baseHeight = window.innerHeight;
     resizeCanvas();
-    lastRenderTime = 0; // force re-render
+    lastRenderTime = 0;
   });
 
   const traj = await loadTrajectory();
@@ -44,18 +52,18 @@ async function init() {
 
 function resizeCanvas() {
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = window.innerWidth * dpr;
-  canvas.height = window.innerHeight * dpr;
-  canvas.style.width = window.innerWidth + "px";
-  canvas.style.height = window.innerHeight + "px";
+  canvas.width = baseWidth * dpr;
+  canvas.height = baseHeight * dpr;
+  canvas.style.width = baseWidth + "px";
+  canvas.style.height = baseHeight + "px";
   ctx = canvas.getContext("2d");
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
 function pxPerKm() {
   const b = projection.bounds;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const w = baseWidth;
+  const h = baseHeight;
   if (h > w) {
     // After 90 deg CW rotation (portrait mode)
     // the trajectory x-range fills height and y-range fills width
@@ -66,8 +74,8 @@ function pxPerKm() {
 
 function worldToCanvas(wx, wy) {
   const b = projection.bounds;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const w = baseWidth;
+  const h = baseHeight;
   const scale = pxPerKm();
 
   let dx = wx - b.centerX;
@@ -93,8 +101,8 @@ function render(timestamp) {
   if (timestamp - lastRenderTime < 1000) return;
   lastRenderTime = timestamp;
 
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const w = baseWidth;
+  const h = baseHeight;
   const now = Date.now() / 1000;
   const traj = getTrajectory();
 
