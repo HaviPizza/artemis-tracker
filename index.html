@@ -68,17 +68,38 @@
     #met {
       color: #7ab8e0;
     }
+
+    /* Small screens */
+    @media (max-width: 600px), (max-height: 500px) {
+      #hud {
+        top: 12px; left: 12px; right: 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        padding: 8px 16px;
+      }
+      .hud-group { display: flex; flex-direction: row; gap: 12px; }
+      .hud-row { padding: 0; }
+      .hud-title { display: none; }
+      .hud-row { font-size: 10px; }
+      .label { margin-right: 4px; }
+    }
   </style>
 </head>
 <body>
   <canvas id="tracker"></canvas>
   <div id="hud">
     <div class="hud-title">ARTEMIS II</div>
-    <div class="hud-row"><span class="label">MET</span><span id="met" class="value">&mdash;</span></div>
-    <div class="hud-row"><span class="label">Phase</span><span id="phase" class="value">&mdash;</span></div>
-    <div class="hud-row"><span class="label">Earth</span><span id="dist-earth" class="value">&mdash;</span></div>
-    <div class="hud-row"><span class="label">Moon</span><span id="dist-moon" class="value">&mdash;</span></div>
-    <div class="hud-row"><span class="label">Speed</span><span id="speed" class="value">&mdash;</span></div>
+    <div class="hud-group" id="hud-group-1">
+      <div class="hud-row"><span class="label">MET:</span><span id="met" class="value">&mdash;</span></div>
+      <div class="hud-row"><span class="label">Phase:</span><span id="phase" class="value">&mdash;</span></div>
+    </div>
+    <div class="hud-group" id="hud-group-2">
+      <div class="hud-row"><span class="label">Earth:</span><span id="dist-earth" class="value">&mdash;</span></div>
+      <div class="hud-row"><span class="label">Moon:</span><span id="dist-moon" class="value">&mdash;</span></div>
+      <div class="hud-row"><span class="label">Speed:</span><span id="speed" class="value">&mdash;</span></div>
+    </div>
   </div>
   <script type="module" src="js/renderer.js"></script>
 </body>
