@@ -9,12 +9,14 @@ import {
 } from "./ephemeris.js";
 
 let canvas, ctx;
+let overlay, octx;
 let projection = null;
 let projectedTrajectory = []; // pre-computed {x, y} for each vector
 let lastRenderTime = 0;
 const _initScale = window.visualViewport ? window.visualViewport.scale : 1;
 let baseWidth = Math.round(window.innerWidth * _initScale);
 let baseHeight = Math.round(window.innerHeight * _initScale);
+let cachedScene = null;
 
 // Body size scaling
 // 1.0 = true scale relative to the trajectory coordinate space (km).
@@ -27,6 +29,8 @@ const KM_MULTIPLIER = 1.5;
 async function init() {
   canvas = document.getElementById("tracker");
   ctx = canvas.getContext("2d");
+  overlay = document.getElementById("overlay");
+  octx = overlay.getContext("2d");
 
   resizeCanvas();
   window.addEventListener("resize", () => {
@@ -52,12 +56,16 @@ async function init() {
 
 function resizeCanvas() {
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = baseWidth * dpr;
-  canvas.height = baseHeight * dpr;
-  canvas.style.width = baseWidth + "px";
-  canvas.style.height = baseHeight + "px";
+  for (const c of [canvas, overlay]) {
+    c.width = baseWidth * dpr;
+    c.height = baseHeight * dpr;
+    c.style.width = baseWidth + "px";
+    c.style.height = baseHeight + "px";
+  }
   ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  octx = overlay.getContext("2d");
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
 function pxPerKm() {
@@ -97,35 +105,48 @@ function worldToCanvas(wx, wy) {
 function render(timestamp) {
   requestAnimationFrame(render);
 
-  // Throttle to ~1 fps
-  if (timestamp - lastRenderTime < 1000) return;
-  lastRenderTime = timestamp;
+  // Recompute positions and redraw static scene at 1fps
+  if (timestamp - lastRenderTime >= 1000) {
+    lastRenderTime = timestamp;
 
+    const now = Date.now() / 1000;
+    const traj = getTrajectory();
+    const orion = getOrionState(now);
+    const moon3d = getMoonPositionEME2000(now);
+    const moonProj = projection.project(moon3d.x, moon3d.y, moon3d.z);
+    const orionProj = projection.project(orion.x, orion.y, orion.z);
+    const earthProj = projection.project(0, 0, 0);
+    const scale = pxPerKm();
+
+    // Cache the scene so we can use the computed data in higher freq updates
+    cachedScene = {
+      orionPos: worldToCanvas(orionProj.x, orionProj.y),
+      moonPos:  worldToCanvas(moonProj.x,  moonProj.y),
+      earthPos: worldToCanvas(earthProj.x, earthProj.y),
+      earthRadius: Math.max(2, BODY_SCALE * 6371 * scale),
+      moonRadius:  Math.max(1, BODY_SCALE * 1737 * scale),
+      currentIdx: getTrajectoryIndex(now),
+    };
+
+    updateHUD(orion, now, traj.launch);
+    drawScene(cachedScene);
+  }
+
+  if (!cachedScene) return;
+
+  drawOrionPulse(cachedScene.orionPos, timestamp);
+}
+
+function drawScene(scene) {
+  const { orionPos, moonPos, earthPos, earthRadius, moonRadius, currentIdx } = scene;
   const w = baseWidth;
   const h = baseHeight;
-  const now = Date.now() / 1000;
-  const traj = getTrajectory();
-
-  // Current states
-  const orion = getOrionState(now);
-  const moon3d = getMoonPositionEME2000(now);
-  const moonProj = projection.project(moon3d.x, moon3d.y, moon3d.z);
-  const orionProj = projection.project(orion.x, orion.y, orion.z);
-  const earthProj = projection.project(0, 0, 0);
-
-  const moonC = worldToCanvas(moonProj.x, moonProj.y);
-  const orionC = worldToCanvas(orionProj.x, orionProj.y);
-  const earthC = worldToCanvas(earthProj.x, earthProj.y);
-
-  const scale = pxPerKm();
-  const earthR = Math.max(2, BODY_SCALE * 6371 * scale); // 6371 = earth radius in km
-  const moonR  = Math.max(1, BODY_SCALE * 1737  * scale); // 1737 = moon radius in km
 
   // 1. Background
   ctx.fillStyle = "#05070f";
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Moon orbital arc (dim path showing where the moon travels)
+  // 2. Moon orbital arc
   const moonArc = projection.moonArc;
   ctx.strokeStyle = "rgba(207, 171, 98, 0.3)";
   ctx.lineWidth = 1;
@@ -145,8 +166,8 @@ function render(timestamp) {
   ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(earthC.cx, earthC.cy);
-  ctx.lineTo(moonC.cx, moonC.cy);
+  ctx.moveTo(earthPos.cx, earthPos.cy);
+  ctx.lineTo(moonPos.cx, moonPos.cy);
   ctx.stroke();
   ctx.restore();
 
@@ -157,7 +178,7 @@ function render(timestamp) {
   ctx.lineWidth = 1;
   const trajStartC = worldToCanvas(projectedTrajectory[0].x, projectedTrajectory[0].y);
   ctx.beginPath();
-  ctx.moveTo(earthC.cx, earthC.cy);
+  ctx.moveTo(earthPos.cx, earthPos.cy);
   ctx.lineTo(trajStartC.cx, trajStartC.cy);
   ctx.stroke();
   ctx.restore();
@@ -174,21 +195,16 @@ function render(timestamp) {
   ctx.stroke();
 
   // 5. Travelled portion (bright)
-  const currentIdx = getTrajectoryIndex(now);
   if (currentIdx > 0) {
     ctx.strokeStyle = "rgba(140, 180, 255, 0.65)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let i = 0; i <= currentIdx; i++) {
-      const p = worldToCanvas(
-        projectedTrajectory[i].x,
-        projectedTrajectory[i].y,
-      );
+      const p = worldToCanvas(projectedTrajectory[i].x, projectedTrajectory[i].y);
       if (i === 0) ctx.moveTo(p.cx, p.cy);
       else ctx.lineTo(p.cx, p.cy);
     }
-    // Draw to the interpolated current position
-    ctx.lineTo(orionC.cx, orionC.cy);
+    ctx.lineTo(orionPos.cx, orionPos.cy);
     ctx.stroke();
   }
 
@@ -196,43 +212,35 @@ function render(timestamp) {
   ctx.save();
   ctx.shadowBlur = 6;
   ctx.shadowColor = "#2255bb";
-  const earthGrad = ctx.createRadialGradient(
-    earthC.cx, earthC.cy, 0,
-    earthC.cx, earthC.cy, earthR,
-  );
+  const earthGrad = ctx.createRadialGradient(earthPos.cx, earthPos.cy, 0, earthPos.cx, earthPos.cy, earthRadius);
   earthGrad.addColorStop(0, "#5599ff");
   earthGrad.addColorStop(1, "#1c3567");
   ctx.fillStyle = earthGrad;
   ctx.beginPath();
-  ctx.arc(earthC.cx, earthC.cy, earthR, 0, Math.PI * 2);
+  ctx.arc(earthPos.cx, earthPos.cy, earthRadius, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Earth label
   ctx.fillStyle = "rgba(160, 190, 230, 0.6)";
   ctx.font = "11px monospace";
-  ctx.fillText("Earth", earthC.cx + 12, earthC.cy + 4);
+  ctx.fillText("Earth", earthPos.cx + 12, earthPos.cy + 4);
 
   // 7. Moon
   ctx.save();
   ctx.shadowBlur = 6;
   ctx.shadowColor = "#555555";
-  const moonGrad = ctx.createRadialGradient(
-    moonC.cx, moonC.cy, 0,
-    moonC.cx, moonC.cy, moonR,
-  );
+  const moonGrad = ctx.createRadialGradient(moonPos.cx, moonPos.cy, 0, moonPos.cx, moonPos.cy, moonRadius);
   moonGrad.addColorStop(0, "#cccccc");
   moonGrad.addColorStop(1, "#555555");
   ctx.fillStyle = moonGrad;
   ctx.beginPath();
-  ctx.arc(moonC.cx, moonC.cy, moonR, 0, Math.PI * 2);
+  ctx.arc(moonPos.cx, moonPos.cy, moonRadius, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Moon label
   ctx.fillStyle = "rgba(160, 190, 230, 0.6)";
   ctx.font = "11px monospace";
-  ctx.fillText("Moon", moonC.cx + 10, moonC.cy + 4);
+  ctx.fillText("Moon", moonPos.cx + 10, moonPos.cy + 4);
 
   // 8. Orion marker
   ctx.save();
@@ -240,16 +248,29 @@ function render(timestamp) {
   ctx.shadowColor = "#ffaa55";
   ctx.fillStyle = "#ff9944";
   ctx.beginPath();
-  ctx.arc(orionC.cx, orionC.cy, 4, 0, Math.PI * 2);
+  ctx.arc(orionPos.cx, orionPos.cy, 4, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Orion label
   ctx.fillStyle = "rgba(255, 170, 85, 0.8)";
   ctx.font = "11px monospace";
-  ctx.fillText("Orion", orionC.cx + 8, orionC.cy - 8);
+  ctx.fillText("Orion", orionPos.cx + 8, orionPos.cy - 8);
+}
 
-  updateHUD(orion, now, traj.launch);
+function drawOrionPulse(orionPos, timestamp) {
+  const duration = 5000;
+  const startRadius = 4;
+  const endRadius = 12;
+
+  const progress = (timestamp % duration) / duration;
+  const radius = startRadius + (endRadius - startRadius) * progress;
+  const alpha = 1 - progress;
+
+  octx.clearRect(0, 0, baseWidth, baseHeight);
+  octx.beginPath();
+  octx.arc(orionPos.cx, orionPos.cy, radius, 0, Math.PI * 2);
+  octx.strokeStyle = `rgba(255, 153, 68, ${alpha})`;
+  octx.stroke();
 }
 
 function updateHUD(orion, now, launchTime) {
