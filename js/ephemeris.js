@@ -1,8 +1,19 @@
 let trajectory = null; // { launch, vectors[] }
+let apogeeTime = null; // unix time of maximum Earth distance
 
 export async function loadTrajectory() {
   const resp = await fetch("data/orion.json");
   trajectory = await resp.json();
+
+  // Find the vector with the greatest distance from Earth
+  const v = trajectory.vectors;
+  let maxDist = -Infinity, maxIdx = 0;
+  for (let i = 0; i < v.length; i++) {
+    const d = v[i].x ** 2 + v[i].y ** 2 + v[i].z ** 2;
+    if (d > maxDist) { maxDist = d; maxIdx = i; }
+  }
+  apogeeTime = v[maxIdx].t;
+
   return trajectory;
 }
 
@@ -303,8 +314,6 @@ export function getMissionPhase(unixTime, distMoon) {
 
   if (distMoon < 20000) return "Lunar Flyby";
 
-  // Determine if outbound or return by checking if we've passed the midpoint
-  const midTime = (v[0].t + v[v.length - 1].t) / 2;
-  if (unixTime < midTime) return "Outbound Transit";
+  if (unixTime < apogeeTime) return "Outbound Transit";
   return "Return Transit";
 }
