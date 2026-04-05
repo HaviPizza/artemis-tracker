@@ -2,7 +2,7 @@
 
 A browser-based tracker for the Artemis II mission built with HTML, JavaScript, and the Canvas API. It shows Orion's current position by interpolating against a pre-processed NASA ephemeris dataset using the current system time. There are no live APIs, the position is only as accurate as the trajectory data on file.
 
-![Screenshot](images/screenshot01.png)
+![Screenshot](images/screenshot02.png)
 
 ## Overview
 
