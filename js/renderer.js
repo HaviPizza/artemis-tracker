@@ -18,6 +18,11 @@ let baseWidth = Math.round(window.innerWidth * _initScale);
 let baseHeight = Math.round(window.innerHeight * _initScale);
 let cachedScene = null;
 
+let isLive = true;
+let scrubTime = null; // unix seconds, used in manual slider mode
+let slider = null;
+let liveBtn = null;
+
 // Body size scaling
 // 1.0 = true scale relative to the trajectory coordinate space (km).
 // Increase to make bodies more visible.
@@ -52,6 +57,34 @@ async function init() {
   );
 
   requestAnimationFrame(render);
+
+  slider = document.getElementById("time-slider");
+  liveBtn = document.getElementById("live-btn");
+
+  const minTime = traj.vectors[0].t;
+  const maxTime = traj.vectors[traj.vectors.length - 1].t;
+  slider.min = minTime;
+  slider.max = maxTime;
+  slider.step = 60;
+  slider.value = Math.min(Math.max(Date.now() / 1000, minTime), maxTime);
+
+  slider.addEventListener("input", () => {
+    isLive = false;
+    scrubTime = parseFloat(slider.value);
+    updateLiveButton();
+    lastRenderTime = 0;
+  });
+
+  liveBtn.addEventListener("click", () => {
+    if (!isLive) {
+      isLive = true;
+      scrubTime = null;
+      updateLiveButton();
+      lastRenderTime = 0;
+    }
+  });
+
+  updateLiveButton();
 }
 
 function resizeCanvas() {
@@ -109,7 +142,12 @@ function render(timestamp) {
   if (timestamp - lastRenderTime >= 1000) {
     lastRenderTime = timestamp;
 
-    const now = Date.now() / 1000;
+    const now = isLive ? Date.now() / 1000 : scrubTime;
+
+    if (isLive && slider) {
+      const clampedNow = Math.min(Math.max(now, parseFloat(slider.min)), parseFloat(slider.max));
+      slider.value = clampedNow;
+    }
     const traj = getTrajectory();
     const orion = getOrionState(now);
     const moon3d = getMoonPositionEME2000(now);
@@ -271,6 +309,11 @@ function drawOrionPulse(orionPos, timestamp) {
   octx.arc(orionPos.cx, orionPos.cy, radius, 0, Math.PI * 2);
   octx.strokeStyle = `rgba(255, 153, 68, ${alpha})`;
   octx.stroke();
+}
+
+function updateLiveButton() {
+  if (!liveBtn) return;
+  liveBtn.classList.toggle("is-live", isLive);
 }
 
 function updateHUD(orion, now, launchTime) {
